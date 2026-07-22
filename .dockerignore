@@ -1,0 +1,16 @@
+node_modules
+npm-debug.log
+.git
+.gitignore
+.env
+.env.*
+!.env.example
+dist
+*.log
+.DS_Store
+.claude
+.omc
+README.md
+Dockerfile
+docker-compose.yml
+.dockerignore

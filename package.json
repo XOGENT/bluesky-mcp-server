@@ -2,24 +2,22 @@
   "name": "bluesky-mcp-server",
   "version": "0.1.0",
   "private": true,
-  "description": "A personal, single-user MCP server for Bluesky / AT Protocol, deployable to Netlify.",
+  "description": "A personal, single-user MCP server for Bluesky / AT Protocol, runnable as a local Docker container.",
   "type": "module",
   "scripts": {
-    "dev": "netlify dev",
+    "start": "tsx src/index.ts",
+    "dev": "tsx watch src/index.ts",
     "build": "tsc --noEmit",
-    "deploy": "netlify deploy --build --prod"
+    "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "@atproto/api": "^0.13.35",
     "@modelcontextprotocol/sdk": "1.24.0",
-    "@netlify/blobs": "^10.7.8",
-    "fetch-to-node": "^2.1.0",
+    "tsx": "^4.19.2",
     "zod": "^4.4.3"
   },
   "devDependencies": {
-    "@netlify/functions": "^3.0.0",
     "@types/node": "^22.10.0",
-    "netlify-cli": "^17.38.0",
     "typescript": "^5.7.2"
   }
 }

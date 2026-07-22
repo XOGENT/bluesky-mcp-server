@@ -1,6 +1,0 @@
-[build]
-  command = "echo 'No build step'"
-  publish = "public"
-
-[functions]
-  node_bundler = "esbuild"

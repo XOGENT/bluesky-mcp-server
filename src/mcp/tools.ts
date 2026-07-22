@@ -15,6 +15,7 @@ import {
   readStagedUpload,
 } from "../uploads";
 import { signUploadToken, type UploadTokenPayload } from "./upload-tokens";
+import { PUBLIC_URL } from "../config";
 
 export interface ToolContent {
   type: "text";
@@ -725,8 +726,7 @@ export const tools: ToolDefinition[] = [
           exp,
         };
         const token = signUploadToken(payload);
-        const baseUrl = process.env.URL ?? "";
-        const uploadUrl = `${baseUrl}/mcp/upload/${token}`;
+        const uploadUrl = `${PUBLIC_URL}/mcp/upload/${token}`;
         return ok(
           [
             `upload_url: ${uploadUrl}`,

@@ -1,8 +1,8 @@
 # Bluesky MCP Server
 
 A personal, single-user [Model Context Protocol](https://modelcontextprotocol.io/) server for
-[Bluesky](https://bsky.app) / [AT Protocol](https://atproto.com), deployable to
-[Netlify Functions](https://docs.netlify.com/functions/overview/).
+[Bluesky](https://bsky.app) / [AT Protocol](https://atproto.com), packaged to run as a local
+[Docker](https://www.docker.com/products/docker-desktop/) container.
 
 The server gives Claude (or any MCP client) tools to read your timeline and notifications, search
 Bluesky, post and reply, like and repost, and follow people — using your account via an app
@@ -42,15 +42,20 @@ client uploads bytes through this server in three steps:
 Then call `create_post` with `images: [{ blob_key, alt }]`. Alt text is required for
 accessibility. Up to 4 images per post (Bluesky's limit).
 
+> Staged uploads live on the container's filesystem (a temp directory by default) and are deleted
+> once the post is published. They are ephemeral, so no Docker volume is required.
+
 ## Setup
 
-### 1. Install
+### 1. Clone
 
 ```bash
 git clone <this-repo>
 cd bluesky-mcp-server
-npm install
 ```
+
+You need [Docker Desktop](https://www.docker.com/products/docker-desktop/) running. (To run
+without Docker, see [Running without Docker](#running-without-docker) below.)
 
 ### 2. Get a Bluesky app password
 
@@ -84,31 +89,31 @@ MCP_UPLOAD_SIGNING_SECRET=<another hex string, e.g. `openssl rand -hex 32`>
 `MCP_UPLOAD_SIGNING_SECRET` is the HMAC key used to sign presigned upload URLs for the image
 attachment flow. It is independent of `MCP_BEARER_TOKEN` and should be a separate random secret.
 
-For production deploys, set the same variables in Netlify:
+`docker compose` reads this `.env` file automatically. It is git-ignored — keep it out of version
+control.
+
+### 5. Build and run the container
 
 ```bash
-npx netlify env:set BLUESKY_IDENTIFIER yourhandle.bsky.social
-npx netlify env:set BLUESKY_APP_PASSWORD xxxx-xxxx-xxxx-xxxx
-npx netlify env:set MCP_BEARER_TOKEN <token>
-npx netlify env:set MCP_UPLOAD_SIGNING_SECRET <upload-secret>
+docker compose up --build
 ```
 
-### 5. Run locally
+The MCP endpoint will be available at `http://localhost:8888/mcp`. A health check is at
+`http://localhost:8888/healthz`. Press `Ctrl+C` to stop, or run detached with
+`docker compose up --build -d`.
+
+To change the published port, edit the `ports` mapping in `docker-compose.yml` (and set
+`PUBLIC_URL` to match, so presigned upload URLs point at the right host).
+
+<details>
+<summary>Plain <code>docker</code> without Compose</summary>
 
 ```bash
-npm run dev
+docker build -t bluesky-mcp-server .
+docker run --rm -p 8888:8888 --env-file .env bluesky-mcp-server
 ```
 
-The MCP endpoint will be available at `http://localhost:8888/mcp`.
-
-### 6. Deploy
-
-```bash
-npm run deploy
-```
-
-Netlify will return your production URL, e.g. `https://your-site.netlify.app`. Your MCP endpoint is
-at `https://your-site.netlify.app/mcp`.
+</details>
 
 ## Connecting Claude Desktop
 
@@ -127,7 +132,7 @@ on Windows:
       "args": [
         "-y",
         "mcp-remote",
-        "https://your-site.netlify.app/mcp",
+        "http://localhost:8888/mcp",
         "--header",
         "Authorization: Bearer YOUR_BEARER_TOKEN"
       ]
@@ -136,11 +141,24 @@ on Windows:
 }
 ```
 
-Restart Claude Desktop. The Bluesky tools should appear in the tools menu (🔌 icon).
+Restart Claude Desktop. The Bluesky tools should appear in the tools menu (🔌 icon). The container
+must be running for the tools to work.
 
 > The bearer token sits in plaintext in this config file. Treat the file like any other secret on
 > your machine. Revoke and regenerate the token if you suspect it has leaked — set a new
-> `MCP_BEARER_TOKEN` in Netlify and update Claude's config.
+> `MCP_BEARER_TOKEN` in `.env`, restart the container, and update Claude's config.
+
+## Running without Docker
+
+The container just runs the server with [`tsx`](https://tsx.is). You can do the same directly:
+
+```bash
+npm install
+cp .env.example .env   # then fill it in
+npm start              # or: npm run dev  (restarts on file changes)
+```
+
+The server reads the same environment variables and listens on `http://localhost:8888/mcp`.
 
 ## Safety guard
 
@@ -149,29 +167,43 @@ explicit confirmation before publishing. This is a soft guard at the model level
 guarantee. If Claude is misbehaving, revoke its app password at
 **bsky.app/settings/app-passwords**.
 
+## Configuration reference
+
+| Variable | Required | Default | Purpose |
+| --- | --- | --- | --- |
+| `BLUESKY_IDENTIFIER` | ✅ | — | Your handle or DID. |
+| `BLUESKY_APP_PASSWORD` | ✅ | — | Bluesky app password. |
+| `MCP_BEARER_TOKEN` | ✅ | — | Secret gating the `/mcp` endpoint. |
+| `MCP_UPLOAD_SIGNING_SECRET` | ✅ | — | HMAC key for presigned upload URLs. |
+| `BLUESKY_SERVICE` | | `https://bsky.social` | Override the PDS service URL. |
+| `PORT` | | `8888` | Port the server binds inside the container. |
+| `PUBLIC_URL` | | `http://localhost:$PORT` | Base URL used to build presigned upload URLs. |
+| `UPLOAD_DIR` | | OS temp dir | Where in-flight uploads are staged. |
+
 ## Project layout
 
 ```
-netlify/
-  functions/
-    mcp.ts                 # Netlify v2 function — mounts /mcp, bearer auth, drives the SDK transport
-    mcp-upload.ts          # PUT-only endpoint for raw bytes (signed URL auth, no bearer)
-  lib/
-    bluesky.ts             # AtpAgent singleton, URI/handle resolution helpers
-    uploads.ts             # Netlify Blobs staging store for in-flight image uploads
-    mcp/
-      bearer.ts            # Constant-time bearer-token check
-      server.ts            # Builds a low-level MCP Server, registers tools/list + tools/call
-      tools.ts             # Plain registry of Bluesky tool definitions
-      upload-tokens.ts     # HMAC-SHA256 signed tokens for presigned uploads
+Dockerfile               # Node 22 image; runs the server via tsx
+docker-compose.yml       # One-command local run, reads .env, publishes 8888
+public/
+  index.html             # Static landing page
+src/
+  index.ts               # HTTP server — routes /mcp, /mcp/upload/:token, /healthz
+  config.ts              # Environment-derived configuration
+  bluesky.ts             # AtpAgent singleton, URI/handle resolution helpers
+  uploads.ts             # Filesystem staging store for in-flight image uploads
+  mcp/
+    bearer.ts            # Constant-time bearer-token check
+    server.ts            # Builds a low-level MCP Server, registers tools/list + tools/call
+    tools.ts             # Plain registry of Bluesky tool definitions
+    upload-tokens.ts     # HMAC-SHA256 signed tokens for presigned uploads
 ```
 
 The server uses the official MCP SDK's `StreamableHTTPServerTransport` in stateless
-mode (`sessionIdGenerator: undefined`, `enableJsonResponse: true`), bridged onto
-Netlify's Web `Request`/`Response` via `fetch-to-node`. A fresh server + transport
-is created per request — no session state. Note that the transport requires the
-client's `Accept` header to list **both** `application/json` and `text/event-stream`,
-or it answers `406 Not Acceptable`.
+mode (`sessionIdGenerator: undefined`, `enableJsonResponse: true`), driven directly by Node's
+`http` server. A fresh server + transport is created per request — no session state. Note that the
+transport requires the client's `Accept` header to list **both** `application/json` and
+`text/event-stream`, or it answers `406 Not Acceptable`.
 
 ## License
 
