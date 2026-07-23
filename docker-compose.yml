@@ -1,0 +1,15 @@
+services:
+  bluesky-mcp:
+    build: .
+    image: bluesky-mcp-server
+    container_name: bluesky-mcp-server
+    restart: unless-stopped
+    ports:
+      - "8888:8888"
+    env_file:
+      - .env
+    environment:
+      # Inside the container the server listens on 8888; the port mapping above
+      # exposes it on the host. PUBLIC_URL matches the host-facing address.
+      PORT: "8888"
+      PUBLIC_URL: "http://localhost:8888"
